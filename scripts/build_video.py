@@ -117,9 +117,9 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Ayah,Amiri,84,&H00FFFFFF,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,4,2,5,80,80,0,1
-Style: Title,Amiri,110,&H00E8D9B0,&H000000FF,&H00101010,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,5,60,60,0,1
-Style: Ref,Amiri,52,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,80,80,120,1
+Style: Ayah,Amiri,190,&H00FFFFFF,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,5,3,5,70,70,0,1
+Style: Title,Amiri,132,&H00E8D9B0,&H000000FF,&H00101010,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,5,60,60,0,1
+Style: Ref,Amiri,72,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,80,80,120,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -223,7 +223,7 @@ def main():
 
     ayah_range = f"{parts and 1}-{len(parts)}"
     caption = (
-        f"{name} | سورة {name} - الآيات {ayah_range}\n"
+        f"{name} | الآيات {ayah_range}\n"
         "#quran #قرآن #تلاوة #اسلام #quranrecitation #القرآن_الكريم"
     )
     with open(os.path.join(BUILD, "caption.txt"), "w", encoding="utf-8") as fh:
