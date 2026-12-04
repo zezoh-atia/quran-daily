@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy — Quran Daily Uploader</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1b1b1b; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+  footer { margin-top: 3rem; font-size: .9rem; color: #666; }
+</style>
+</head>
+<body>
+<h1>Privacy Policy — Quran Daily Uploader</h1>
+<p>Last updated: 4 December 2026</p>
+
+<h2>1. Who this covers</h2>
+<p>Quran Daily Uploader is a single-user personal tool. The only person whose data
+it handles is its owner, who authorizes it with their own TikTok account.</p>
+
+<h2>2. What it accesses</h2>
+<p>Through the TikTok Content Posting API the app uses an authorization granted by
+the account owner to:</p>
+<ul>
+  <li>read basic creator information for the authorized account (username,
+      available privacy options, maximum video length) so a post can be created
+      correctly;</li>
+  <li>upload a video and publish it to that same account.</li>
+</ul>
+<p>It does not read followers, messages, direct messages, or any other user's data.</p>
+
+<h2>3. What it stores</h2>
+<p>The app stores an OAuth refresh token so it can post without asking the owner to
+log in every day. That token is kept encrypted (AES-256) in the owner's own
+GitHub repository; the encryption key is held separately in GitHub Secrets, so the
+token cannot be read from the repository. No TikTok password is ever stored.</p>
+
+<h2>4. What it does not do</h2>
+<p>No data is sold, shared, rented, or transferred to any third party. There is no
+analytics, no advertising, and no tracking. The app does not run a server that
+receives data from anyone else.</p>
+
+<h2>5. Retention and deletion</h2>
+<p>The refresh token is kept until the owner revokes the app's access in TikTok
+(Settings → Security and permissions → Manage app permissions) or deletes the
+repository. Revoking access invalidates the token immediately.</p>
+
+<h2>6. Third-party services</h2>
+<p>The app fetches Quranic text and recitation audio from public Quran APIs
+(AlQuran Cloud / Islamic Network). Optionally, it may call Google's Gemini API to
+write a caption and Pixabay for a background clip. No personal data is sent to
+those services; only the surah selection is.</p>
+
+<h2>7. Contact</h2>
+<p>Privacy questions: reach the account owner on TikTok, <strong>@zezoh.atia</strong>.</p>
+
+<footer><a href="./index.html">Home</a> · <a href="./terms.html">Terms of Service</a></footer>
+</body>
+</html>
