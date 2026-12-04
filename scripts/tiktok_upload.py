@@ -20,6 +20,7 @@ import requests
 TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 CREATOR_URL = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
 INIT_URL = "https://open.tiktokapis.com/v2/post/publish/video/init/"
+INBOX_INIT_URL = "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
 STATUS_URL = "https://open.tiktokapis.com/v2/post/publish/status/fetch/"
 
 STATE_PATH = os.environ.get("TIKTOK_STATE_PATH", "state/tiktok.enc")
@@ -136,6 +137,47 @@ def init_post(access_token: str, caption: str, video_size: int, privacy: str) ->
     return data
 
 
+def init_inbox(access_token: str, video_size: int) -> dict:
+    """Draft upload: the video lands in the creator's TikTok inbox to post by hand.
+
+    The inbox path takes no post_info, so there is no privacy level to set and
+    the unaudited-app private-account rule does not apply to it.
+    """
+    if video_size <= SINGLE_UPLOAD_LIMIT:
+        chunk_size = video_size
+        chunk_count = 1
+    else:
+        chunk_size = CHUNK_SIZE
+        chunk_count = video_size // chunk_size
+    if chunk_count > MAX_CHUNKS:
+        raise SystemExit(f"video too large: {chunk_count} chunks")
+
+    body = {
+        "source_info": {
+            "source": "FILE_UPLOAD",
+            "video_size": video_size,
+            "chunk_size": chunk_size,
+            "total_chunk_count": chunk_count,
+        },
+    }
+    res = requests.post(
+        INBOX_INIT_URL,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json; charset=UTF-8",
+        },
+        json=body,
+        timeout=120,
+    )
+    payload = res.json()
+    data = payload.get("data") or {}
+    if not data.get("upload_url"):
+        raise SystemExit(f"inbox init failed: HTTP {res.status_code} {payload}")
+    data["_chunk_size"] = chunk_size
+    data["_chunk_count"] = chunk_count
+    return data
+
+
 def upload_chunks(upload_url: str, path: str, chunk_size: int, chunk_count: int) -> None:
     total = os.path.getsize(path)
     with open(path, "rb") as fh:
@@ -177,7 +219,7 @@ def wait_for_publish(access_token: str, publish_id: str, timeout_sec: int = 900)
         data = (res.json() or {}).get("data") or {}
         status = data.get("status", "unknown")
         print(f"status: {status} (uploaded {data.get('uploaded_bytes', 0)} bytes)")
-        if status == "PUBLISH_COMPLETE":
+        if status in ("PUBLISH_COMPLETE", "SEND_TO_USER_INBOX"):
             return data
         if status == "FAILED":
             raise SystemExit(f"publish failed: {data.get('fail_reason')}")
@@ -191,6 +233,7 @@ def main() -> None:
     video_path = os.environ["VIDEO_PATH"]
     caption = os.environ.get("CAPTION", "Quran")
     privacy = os.environ.get("PRIVACY_LEVEL", "SELF_ONLY")
+    mode = os.environ.get("UPLOAD_MODE", "draft").lower()
 
     state = load_state(client_secret)
     refresh_token = state.get("refresh_token") or os.environ.get("TIKTOK_REFRESH_TOKEN")
@@ -210,17 +253,20 @@ def main() -> None:
 
     access_token = tokens["access_token"]
 
-    creator = query_creator(access_token)
-    options = creator.get("privacy_level_options") or []
-    print("creator:", creator.get("creator_username"), "| privacy options:", options)
-    if privacy not in options:
-        raise SystemExit(
-            f"privacy level {privacy} not offered for this account: {options}. "
-            "An unaudited app can only post to a private account."
-        )
-
     size = os.path.getsize(video_path)
-    post = init_post(access_token, caption, size, privacy)
+    if mode == "draft":
+        print("upload mode: draft (inbox)")
+        post = init_inbox(access_token, size)
+    else:
+        creator = query_creator(access_token)
+        options = creator.get("privacy_level_options") or []
+        print("creator:", creator.get("creator_username"), "| privacy options:", options)
+        if privacy not in options:
+            raise SystemExit(
+                f"privacy level {privacy} not offered for this account: {options}. "
+                "An unaudited app can only post to a private account."
+            )
+        post = init_post(access_token, caption, size, privacy)
     print("publish_id:", post.get("publish_id"))
     upload_chunks(post["upload_url"], video_path, post["_chunk_size"], post["_chunk_count"])
     result = wait_for_publish(access_token, post["publish_id"])
