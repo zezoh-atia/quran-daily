@@ -6,6 +6,11 @@ on:
     # so the video is waiting for Friday.
     - cron: "0 18 * * 4"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "draft (to the TikTok inbox) or direct (private post)"
+        required: false
+        default: "draft"
 
 concurrency:
   group: friday-special
@@ -42,7 +47,8 @@ jobs:
           TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           VIDEO_PATH: build/video.mp4
-          UPLOAD_MODE: draft
+          UPLOAD_MODE: ${{ inputs.mode || 'draft' }}
+          PRIVACY_LEVEL: SELF_ONLY
         run: |
           CAPTION="$(cat build/caption.txt)"
           export CAPTION
