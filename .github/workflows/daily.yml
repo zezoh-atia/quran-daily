@@ -3,7 +3,8 @@ name: daily-tiktok
 on:
   schedule:
     # 18:00 UTC = 20:00 in Cairo (21:00 while Egypt is on summer time).
-    - cron: "0 18 * * *"
+    # Thursday is left to friday-special, so this runs every other day.
+    - cron: "0 18 * * 0,1,2,3,5,6"
   workflow_dispatch:
     inputs:
       surah:
