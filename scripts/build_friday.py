@@ -26,7 +26,7 @@ import requests
 import build_video as bv
 
 KAHF = 18
-FIRST_AYAHS = 10
+FIRST_AYAHS = int(os.environ.get("FRIDAY_AYAHS", "10"))
 
 SALAWAT = (
     "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ، كَمَا صَلَّيْتَ عَلَى "
@@ -60,12 +60,14 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: CardTitle,Amiri,132,&H00E8D9B0,&H000000FF,&H00101010,&H64000000,-1,0,0,0,100,100,0,0,1,5,3,5,80,80,0,1
-Style: Card,Amiri,86,&H00F5EFE0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,5,3,5,90,90,0,1
-Style: CardSmall,Amiri,60,&H00F5EFE0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,4,2,5,90,90,0,1
-Style: Attrib,Amiri,48,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,5,100,100,0,1
-Style: Ayah,Amiri,190,&H00FFFFFF,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,5,3,5,70,70,0,1
-Style: Ref,Amiri,72,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,80,80,120,1
+Style: CardTitle,Amiri,300,&H00E8D9B0,&H000000FF,&H00101010,&H64000000,-1,0,0,0,100,100,0,0,1,5,3,5,80,80,0,1
+Style: Card,Amiri,190,&H00F5EFE0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,5,3,5,90,90,0,1
+Style: CardSmall,Amiri,150,&H00F5EFE0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,4,2,5,90,90,0,1
+Style: Attrib,Amiri,104,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,5,100,100,0,1
+Style: CardTop,Amiri,150,&H00E8D9B0,&H000000FF,&H00101010,&H64000000,-1,0,0,0,100,100,0,0,1,5,3,8,80,80,120,1
+Style: Salawat,Amiri,118,&H00F5EFE0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,4,2,8,80,80,300,1
+Style: Ayah,Amiri,210,&H00FFFFFF,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,5,3,5,70,70,0,1
+Style: Ref,Amiri,88,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,80,80,120,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -105,8 +107,8 @@ def build_ass(ayah_cues, out_path):
     # 4. Closing salawat card
     c_start = ayah_cues[-1][1]
     c_end = c_start + CLOSING_SECONDS
-    events.append(dialogue(c_start, c_end, "CardTitle", "صلوا على النبي"))
-    events.append(dialogue(c_start + 0.5, c_end, "Card", wrap(SALAWAT, 5)))
+    events.append(dialogue(c_start, c_end, "CardTop", "صلوا على النبي"))
+    events.append(dialogue(c_start + 0.5, c_end, "Salawat", wrap(SALAWAT, 5)))
     events.append(dialogue(c_start + 1.0, c_end, "Attrib", SALAWAT_SOURCE))
 
     with open(out_path, "w", encoding="utf-8") as fh:
