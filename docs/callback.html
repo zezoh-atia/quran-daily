@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authorization callback</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1b1b1b; }
+  code { display: block; word-break: break-all; background: #f2f2f2; padding: .75rem; border-radius: .375rem; margin-top: .75rem; }
+</style>
+</head>
+<body>
+<h1>Authorization received</h1>
+<p>The authorization code TikTok sent back is shown below. Copy it and finish the
+one-time token exchange from your own machine — the code is valid for a few minutes.</p>
+<code id="code">(no code in the URL)</code>
+<script>
+  var code = new URLSearchParams(location.search).get("code");
+  if (code) {
+    document.getElementById("code").textContent = code;
+  }
+</script>
+</body>
+</html>
