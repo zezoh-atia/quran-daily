@@ -7,8 +7,8 @@ Build today's vertical Quran recitation video.
 - Downloads the recitation ayah by ayah from AlQuran Cloud (Mishary Alafasy),
   which also gives the Uthmani text for the subtitles.
 - Concatenates the audio, times one subtitle cue per ayah, and renders a
-  1080x1920 MP4 with the Arabic text burned in through libass (which shapes
-  Arabic correctly).
+  1080x1920 MP4 with the Arabic text burned in through drawtext, which shapes
+  Arabic correctly (libass on this box does not).
 
 Output: build/video.mp4 plus build/caption.txt
 """
@@ -36,7 +36,8 @@ SHORT_SURAHS = [
     100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84,
     83, 82, 81, 80, 79, 78, 1, 55, 67,
 ]
-MAX_SECONDS = 9 * 60 + 30
+MIN_SECONDS = int(os.environ.get("MIN_SECONDS", "40"))
+MAX_SECONDS = int(os.environ.get("MAX_SECONDS", "59"))
 
 BUILD = "build"
 FONT_DIR = os.path.join(BUILD, "fonts")
@@ -106,38 +107,61 @@ def ass_timestamp(seconds):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def build_ass(cues, out_path, title):
-    """One cue per ayah, plus a title card for the first two seconds."""
-    head = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-WrapStyle: 0
-ScaledBorderAndShadow: yes
+FONT_AR = os.path.join(BUILD, "fonts", "Amiri-Bold.ttf")
 
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Ayah,Amiri,190,&H00FFFFFF,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,5,3,5,70,70,0,1
-Style: Title,Amiri,132,&H00E8D9B0,&H000000FF,&H00101010,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,5,60,60,0,1
-Style: Ref,Amiri,72,&H00B9C4D0,&H000000FF,&H00101010,&H64000000,0,0,0,0,100,100,0,0,1,3,1,2,80,80,120,1
 
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    lines = [
-        f"Dialogue: 0,{ass_timestamp(0)},{ass_timestamp(2.2)},Title,,0,0,0,,{title}",
-    ]
+def esc(text):
+    """Escape a string for a drawtext text='' value."""
+    out = []
+    for ch in text:
+        if ch in "\\'%:,":
+            out.append("\\" + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def dt(text, font, size, colour, y, t0, t1, border=4):
+    return (
+        f"drawtext=fontfile={font}:text='{esc(text)}':fontsize={size}:"
+        f"fontcolor={colour}:borderw={border}:bordercolor=black@0.75:"
+        f"x=(w-text_w)/2:y={y}:enable='between(t,{t0:.2f},{t1:.2f})'"
+    )
+
+
+def wrap_text(text, size):
+    """Split an ayah into lines that fit the 1080px frame at this font size."""
+    per_line = max(12, int(900 / (size * 0.215)))
+    words = text.replace("\n", " ").split()
+    lines, cur = [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > per_line:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def build_filters(cues, title):
+    """Title card, one text block per ayah, and the surah/ayah reference.
+
+    Arabic is drawn with drawtext (harfbuzz shaping); the libass build on this
+    box renders Arabic without proper letter joining, so words collide.
+    """
+    filters = [dt(title, FONT_AR, 132, "0xE8D9B0", 520, 0.0, 1.5, border=5)]
     for start, end, text, ref in cues:
-        safe = text.replace("\n", "\\N")
-        lines.append(
-            f"Dialogue: 0,{ass_timestamp(start)},{ass_timestamp(end)},Ayah,,0,0,0,,{safe}"
-        )
-        lines.append(
-            f"Dialogue: 0,{ass_timestamp(start)},{ass_timestamp(end)},Ref,,0,0,0,,{ref}"
-        )
-    with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(head + "\n".join(lines) + "\n")
-    return out_path
+        size = 150 if len(text) <= 30 else (112 if len(text) <= 80 else 88)
+        lines = wrap_text(text, size)
+        lh = int(size * 1.55)
+        top = max(240, (1920 - len(lines) * lh) // 2)
+        for i, line in enumerate(lines):
+            filters.append(dt(line, FONT_AR, size, "0xFFFFFF",
+                              top + i * lh, start, end, border=4))
+        filters.append(dt(ref, FONT_AR, 58, "0xB9C4D0", 1700, start, end, border=3))
+    return filters
 
 
 def main():
@@ -152,17 +176,17 @@ def main():
     os.makedirs(audio_dir, exist_ok=True)
 
     parts, cues = [], []
-    cursor = 2.2  # the title card runs for the first 2.2 seconds
+    cursor = 1.5  # a short title card, then the recitation starts
     total = 0.0
     for ayah in ayahs:
         path = os.path.join(audio_dir, f"{ayah['numberInSurah']:03d}.mp3")
         download(ayah["audio"], path)
         d = duration_of(path)
-        total += d
-        if total > MAX_SECONDS:
-            log(f"audio would pass {MAX_SECONDS}s at ayah "
-                f"{ayah['numberInSurah']}, stopping there")
+        if total + d > MAX_SECONDS:
+            log(f"ayah {ayah['numberInSurah']} would pass {MAX_SECONDS}s, stopping at "
+                f"{total:.1f}s of audio")
             break
+        total += d
         parts.append(path)
         cues.append(
             (cursor, cursor + d, ayah["text"], f"{name} - {ayah['numberInSurah']}")
@@ -171,6 +195,8 @@ def main():
 
     if not parts:
         sys.exit("no audio downloaded")
+    if total < MIN_SECONDS:
+        log(f"warning: only {total:.1f}s of audio fits, under the {MIN_SECONDS}s target")
 
     concat_list = os.path.join(BUILD, "audio.txt")
     with open(concat_list, "w") as fh:
@@ -181,13 +207,12 @@ def main():
     run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
          "-c:a", "aac", "-b:a", "192k", recitation])
 
-    ass_path = os.path.join(BUILD, "subs.ass")
-    build_ass(cues, ass_path, name)
+    filters = build_filters(cues, name)
 
     # Two seconds of silence in front so the title card has room, then the audio.
     lead = os.path.join(BUILD, "lead.m4a")
     run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-         "-t", "2.2", "-c:a", "aac", lead])
+         "-t", "1.5", "-c:a", "aac", lead])
     audio_in = os.path.join(BUILD, "audio_full.m4a")
     alist = os.path.join(BUILD, "audio_full.txt")
     with open(alist, "w") as fh:
@@ -197,10 +222,7 @@ def main():
          "-c:a", "aac", "-b:a", "192k", audio_in])
 
     video = os.path.join(BUILD, "video.mp4")
-    ass_filter = (
-        f"ass={ass_path}:fontsdir={font_dir},"
-        "vignette=PI/5,format=yuv420p"
-    )
+    ass_filter = ",".join(filters + ["vignette=PI/5", "format=yuv420p"])
     run([
         "ffmpeg", "-y",
         "-f", "lavfi", "-i", "color=c=0x0b1220:s=1080x1920:r=30",
