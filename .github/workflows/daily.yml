@@ -41,7 +41,11 @@ jobs:
       - name: Build the video
         env:
           SURAH: ${{ inputs.surah }}
-        run: python scripts/build_video.py
+        run: |
+          python scripts/build_video.py
+          caption="$(cat build/caption.txt)"
+          printf '%s %s\n' "$caption" '#fyp #foryou #foryoupage #ترند #اكسبلور' > build/caption.txt
+          cat build/caption.txt
 
       - name: Upload to TikTok (private)
         env:
