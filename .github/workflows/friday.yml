@@ -30,16 +30,34 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install ffmpeg
+      - name: Install ffmpeg and fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-dejavu-core
+          test -f /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf
+          test -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 
       - name: Install python deps
         run: pip install --disable-pip-version-check requests
 
+      # v4: "الجُمُعَة" + date card over real footage of Al-Masjid an-Nabawi,
+      # carrying the approved 30.2 s audio. See scripts/build_friday_v4.sh.
       - name: Build the Friday video
-        run: python scripts/build_friday.py
+        run: |
+          bash scripts/build_friday_v4.sh build
+          built="$(ls build/friday-*-v4.mp4 | head -n1)"
+          echo "built: $built"
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 "$built"
+          mv "$built" build/video.mp4
+
+      - name: Write the caption
+        run: |
+          printf '%s\n' 'يوم الجمعة | الصلاة على النبي ﷺ' '#الجمعة #الصلاة_على_النبي #قرآن #jumuah' > build/caption.txt
+          printf '{"kind":"friday","build":"v4","duration":%s,"bytes":%s,"built_at":"%s"}\n' \
+            "$(ffprobe -v error -show_entries format=duration -of csv=p=0 build/video.mp4)" \
+            "$(stat -c %s build/video.mp4)" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build/meta.json
+          cat build/caption.txt
 
       - name: Upload to TikTok as a draft
         env:
