@@ -1,0 +1,106 @@
+name: publish-tiktok
+
+# One video at a time, dispatched by hand. Nothing here is scheduled and the
+# render workflows no longer post: a video reaches his account only when this
+# workflow is dispatched with that exact video and the caption he approved on
+# its preview page.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "artifact (a render run's artifact) or repo (a file committed under pending/)"
+        required: true
+        default: "artifact"
+      run_id:
+        description: "Render run id (source=artifact)"
+        required: false
+        default: ""
+      artifact_name:
+        description: "Artifact name (source=artifact): video or friday-video"
+        required: false
+        default: "video"
+      video_path:
+        description: "Repo path of the video (source=repo)"
+        required: false
+        default: ""
+      caption:
+        description: "Caption exactly as it will be posted"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install python deps
+        run: pip install --disable-pip-version-check requests
+
+      - name: Fetch the rendered video
+        if: inputs.source == 'artifact'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: incoming
+
+      - name: Check the video and the caption
+        id: check
+        env:
+          SOURCE: ${{ inputs.source }}
+          VIDEO_INPUT: ${{ inputs.video_path }}
+          CAPTION: ${{ inputs.caption }}
+        run: |
+          set -euo pipefail
+          if [ "$SOURCE" = "artifact" ]; then
+            video="$(find incoming -name '*.mp4' -print -quit)"
+          else
+            video="$VIDEO_INPUT"
+          fi
+          test -n "$video" || { echo "no video found for source=$SOURCE"; exit 1; }
+          test -f "$video" || { echo "video missing at $video"; exit 1; }
+          test -n "$CAPTION" || { echo "caption is empty"; exit 1; }
+          echo "path=$video" >> "$GITHUB_OUTPUT"
+          ffprobe -v error -show_entries format=duration,size \
+            -show_entries stream=width,height,codec_name -of default=nw=1 "$video"
+
+      - name: Publish as a private post
+        env:
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
+          VIDEO_PATH: ${{ steps.check.outputs.path }}
+          CAPTION: ${{ inputs.caption }}
+          # Always a private post on his own account. Not an input: nothing can
+          # switch this to public or to the draft inbox.
+          UPLOAD_MODE: direct
+          PRIVACY_LEVEL: SELF_ONLY
+        run: python scripts/tiktok_upload.py
+
+      - name: Keep the rotated refresh token
+        if: always()
+        run: |
+          if [ -f state/tiktok.enc ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state/tiktok.enc
+            if ! git diff --cached --quiet; then
+              git commit -m "rotate tiktok refresh token"
+              git push
+            fi
+          fi

@@ -29,10 +29,6 @@ on:
         description: "morning, noon or evening (optional, defaults to the Cairo hour)"
         required: false
         default: ""
-      dry_run:
-        description: "Build only, skip the TikTok upload (true/false)"
-        required: false
-        default: "false"
 
 concurrency:
   group: daily-tiktok
@@ -72,35 +68,6 @@ jobs:
           python scripts/build_video.py
           python scripts/caption_tags.py
           cat build/plan.json
-
-      - name: Upload to TikTok (private)
-        if: inputs.dry_run != 'true'
-        env:
-          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
-          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
-          TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
-          VIDEO_PATH: build/video.mp4
-          # Direct private post on his own account (SELF_ONLY), not a draft in
-          # the inbox. His call, 2026-12-09.
-          UPLOAD_MODE: direct
-          PRIVACY_LEVEL: SELF_ONLY
-        run: |
-          CAPTION="$(cat build/caption.txt)"
-          export CAPTION
-          python scripts/tiktok_upload.py
-
-      - name: Keep the rotated refresh token
-        if: always()
-        run: |
-          if [ -f state/tiktok.enc ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add state/tiktok.enc
-            if ! git diff --cached --quiet; then
-              git commit -m "rotate tiktok refresh token"
-              git push
-            fi
-          fi
 
       - name: Keep the video for inspection
         if: always()
