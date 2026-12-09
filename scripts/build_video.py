@@ -26,6 +26,7 @@ from datetime import date, datetime, timezone
 import requests
 
 import plan as planner
+import textnorm
 
 TEXT_API = "https://api.alquran.cloud/v1/surah/{surah}/quran-uthmani"
 AUDIO_API = "https://api.alquran.cloud/v1/surah/{surah}/{edition}"
@@ -329,7 +330,7 @@ def main():
     last = start_ayah + len(parts) - 1
     ayah_range = f"{first}" if first == last else f"{first}-{last}"
     # Tags are added per video by scripts/caption_tags.py.
-    caption = f"{name} | الآيات {ayah_range}"
+    caption = textnorm.to_latin_digits(f"{name} | الآيات {ayah_range}")
     with open(os.path.join(BUILD, "caption.txt"), "w", encoding="utf-8") as fh:
         fh.write(caption)
 

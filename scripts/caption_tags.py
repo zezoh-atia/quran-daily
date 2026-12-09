@@ -15,6 +15,7 @@ import os
 from datetime import date
 
 import tags as tagrule
+import textnorm
 
 LIMIT = int(os.environ.get("CAPTION_LIMIT", "2000"))
 CAPTION = os.path.join("build", "caption.txt")
@@ -52,7 +53,7 @@ def main():
         else:
             dropped.append(tag)
 
-    out = caption + (" " + " ".join(kept) if kept else "")
+    out = textnorm.to_latin_digits(caption + (" " + " ".join(kept) if kept else ""))
     with open(CAPTION, "w", encoding="utf-8") as fh:
         fh.write(out + "\n")
 
