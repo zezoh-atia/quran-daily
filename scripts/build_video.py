@@ -1,28 +1,36 @@
 #!/usr/bin/env python3
 """
-Build today's vertical Quran recitation video.
+Build one vertical Quran recitation video for a slot of the day.
 
-- Picks a short surah (so the audio fits inside TikTok's 10 minute API limit),
-  rotating by date, or uses the SURAH env var.
-- Downloads the recitation ayah by ayah from AlQuran Cloud (Mishary Alafasy),
-  which also gives the Uthmani text for the subtitles.
-- Concatenates the audio, times one subtitle cue per ayah, and renders a
-  1080x1920 MP4 with the Arabic text burned in through drawtext, which shapes
-  Arabic correctly (libass on this box does not).
+- The passage (surah, start ayah, last ayah) and the reciter come from
+  scripts/plan.py, which is deterministic per date and slot. Env vars
+  SURAH, START_AYAH, END_AYAH and RECITER override the plan (manual runs).
+- Audio comes from everyayah (one file per ayah, SSSAAA.mp3) for every reciter
+  in the plan, with AlQuran Cloud's per-ayah audio kept as a fallback for the
+  reciters that only exist there.
+- The subtitle text is the Uthmani text from quran-uthmani. The basmala that
+  edition prepends to ayah 1 of every surah except al-Fatiha and at-Tawba is
+  stripped, because it is not part of that ayah.
+- Audio is cut on ayah boundaries inside a 20-45 s window, and the video is
+  1080x1920 with the Arabic text burned in through drawtext (harfbuzz shapes
+  Arabic correctly; libass on this box does not).
 
-Output: build/video.mp4 plus build/caption.txt
+Output: build/video.mp4, build/caption.txt, build/meta.json, build/plan.json
 """
 import json
 import os
-import shutil
 import subprocess
 import sys
-import urllib.request
 from datetime import date, datetime, timezone
 
 import requests
 
-API = "https://api.alquran.cloud/v1/surah/{surah}/ar.alafasy"
+import plan as planner
+
+TEXT_API = "https://api.alquran.cloud/v1/surah/{surah}/quran-uthmani"
+AUDIO_API = "https://api.alquran.cloud/v1/surah/{surah}/{edition}"
+EVERYAYAH = "https://everyayah.com/data/{folder}/{surah:03d}{ayah:03d}.mp3"
+
 FONT_URL = (
     "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf"
 )
@@ -30,17 +38,18 @@ FONT_BOLD_URL = (
     "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Bold.ttf"
 )
 
-# Short surahs only: their audio stays well under TikTok's 10 minute cap.
-SHORT_SURAHS = [
-    112, 113, 114, 108, 110, 103, 105, 106, 107, 109, 111, 104, 102, 101,
-    100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 84,
-    83, 82, 81, 80, 79, 78, 1, 55, 67,
-]
-MIN_SECONDS = int(os.environ.get("MIN_SECONDS", "40"))
-MAX_SECONDS = int(os.environ.get("MAX_SECONDS", "59"))
+# The window is the finished video's length. LEAD seconds of silence sit in
+# front of the recitation for the title card, so the audio itself gets the rest.
+MIN_SECONDS = int(os.environ.get("MIN_SECONDS", "20"))
+MAX_SECONDS = int(os.environ.get("MAX_SECONDS", "45"))
+HARD_MAX_SECONDS = int(os.environ.get("HARD_MAX_SECONDS", "60"))
+LEAD = 1.5
+AUDIO_MIN = MIN_SECONDS - LEAD
+AUDIO_MAX = MAX_SECONDS - LEAD
 
 BUILD = "build"
 FONT_DIR = os.path.join(BUILD, "fonts")
+FONT_AR = os.path.join(BUILD, "fonts", "Amiri-Bold.ttf")
 
 
 def log(msg):
@@ -84,20 +93,10 @@ def ensure_fonts():
     return FONT_DIR
 
 
-def fetch_surah(number):
-    r = requests.get(API.format(surah=number), timeout=60)
+def get_json(url):
+    r = requests.get(url, timeout=60)
     r.raise_for_status()
-    data = r.json()["data"]
-    return data["name"], data["ayahs"]
-
-
-def pick_surah():
-    """Use SURAH if set, otherwise rotate through the short surahs by date."""
-    if os.environ.get("SURAH"):
-        return int(os.environ["SURAH"])
-    today = date.today()
-    start = today.toordinal() % len(SHORT_SURAHS)
-    return SHORT_SURAHS[start]
+    return r.json()["data"]
 
 
 def ass_timestamp(seconds):
@@ -107,7 +106,53 @@ def ass_timestamp(seconds):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-FONT_AR = os.path.join(BUILD, "fonts", "Amiri-Bold.ttf")
+def fetch_surah(number):
+    """Legacy helper kept for scripts/build_friday.py: Alafasy text + audio."""
+    data = get_json(AUDIO_API.format(surah=number, edition="ar.alafasy"))
+    return data["name"], data["ayahs"]
+
+
+def fetch_text(surah):
+    """Uthmani text for the whole surah, basmala stripped from ayah 1."""
+    data = get_json(TEXT_API.format(surah=surah))
+    name, ayahs = data["name"], data["ayahs"]
+    basmala = get_json(TEXT_API.format(surah=1))["ayahs"][0]["text"].strip("\ufeff").strip()
+    for a in ayahs:
+        text = a["text"].replace("\ufeff", "").strip()
+        if a["numberInSurah"] == 1 and surah not in (1, 9) and text.startswith(basmala):
+            text = text[len(basmala):].strip()
+        a["text"] = text
+    return name, ayahs
+
+
+_edition_cache = {}
+
+
+def audio_urls(surah, ayah, reciter):
+    """everyayah first, then AlQuran Cloud's per-ayah audio as a fallback."""
+    name, folder, edition = planner.RECITERS[reciter]
+    urls = []
+    if folder:
+        urls.append(EVERYAYAH.format(folder=folder, surah=surah, ayah=ayah))
+    if edition:
+        if edition not in _edition_cache:
+            _edition_cache[edition] = get_json(
+                AUDIO_API.format(surah=surah, edition=edition))["ayahs"]
+        urls.append(_edition_cache[edition][ayah - 1]["audio"])
+    return urls
+
+
+def fetch_audio(surah, ayah, reciter, path):
+    last = None
+    for url in audio_urls(surah, ayah, reciter):
+        try:
+            download(url, path)
+            return url
+        except Exception as exc:  # noqa: BLE001 - any source failure falls through
+            last = exc
+            log(f"audio source failed for {surah}:{ayah} "
+                f"({url.split('/')[2]}): {exc}")
+    sys.exit(f"no audio for {surah}:{ayah} with {reciter}: {last}")
 
 
 def esc(text):
@@ -146,11 +191,7 @@ def wrap_text(text, size):
 
 
 def build_filters(cues, title):
-    """Title card, one text block per ayah, and the surah/ayah reference.
-
-    Arabic is drawn with drawtext (harfbuzz shaping); the libass build on this
-    box renders Arabic without proper letter joining, so words collide.
-    """
+    """Title card, one text block per ayah, and the surah/ayah reference."""
     filters = [dt(title, FONT_AR, 132, "0xE8D9B0", 520, 0.0, 1.5, border=5)]
     for start, end, text, ref in cues:
         size = 150 if len(text) <= 30 else (112 if len(text) <= 80 else 88)
@@ -164,44 +205,83 @@ def build_filters(cues, title):
     return filters
 
 
+def resolve_plan():
+    """Manual env overrides win; otherwise the deterministic plan for now."""
+    today = date.today()
+    slot = os.environ.get("SLOT") or planner.slot_now(datetime.now().hour)
+    if slot not in planner.SLOTS:
+        slot = planner.slot_now(datetime.now().hour)
+    p = planner.plan_for(today, slot)
+
+    if os.environ.get("SURAH"):
+        p["surah"] = int(os.environ["SURAH"])
+        p["start"] = int(os.environ.get("START_AYAH", "1"))
+        p["end"] = int(os.environ.get("END_AYAH", p["start"] + 10))
+        p["theme"] = "اختيار يدوي"
+    if os.environ.get("RECITER"):
+        key = os.environ["RECITER"]
+        if key not in planner.RECITERS:
+            sys.exit(f"unknown reciter {key}; known: {', '.join(planner.RECITERS)}")
+        name, folder, edition = planner.RECITERS[key]
+        p.update({"reciter": key, "reciter_name": name,
+                  "everyayah_folder": folder, "alquran_edition": edition})
+    return p
+
+
 def main():
     os.makedirs(BUILD, exist_ok=True)
-    font_dir = ensure_fonts()
+    ensure_fonts()
 
-    surah = pick_surah()
-    name, ayahs = fetch_surah(surah)
-    log(f"surah {surah} ({name}) with {len(ayahs)} ayahs")
+    p = resolve_plan()
+    surah, start_ayah, last_ayah = p["surah"], p["start"], p["end"]
+    name, ayahs = fetch_text(surah)
+    if last_ayah > len(ayahs):
+        last_ayah = len(ayahs)
+    if not 1 <= start_ayah <= last_ayah:
+        sys.exit(f"bad ayah range {start_ayah}-{last_ayah} for surah {surah} "
+                 f"({len(ayahs)} ayahs)")
+    p["end"] = last_ayah
+    log(f"plan: {p['slot']} | {p['theme']} | surah {surah} ({name}) "
+        f"{start_ayah}-{last_ayah} | {p['reciter_name']}")
 
     audio_dir = os.path.join(BUILD, f"surah_{surah}")
     os.makedirs(audio_dir, exist_ok=True)
 
     parts, cues = [], []
-    cursor = 1.5  # a short title card, then the recitation starts
+    cursor = LEAD  # a short title card, then the recitation starts
     total = 0.0
-    for ayah in ayahs:
-        path = os.path.join(audio_dir, f"{ayah['numberInSurah']:03d}.mp3")
-        download(ayah["audio"], path)
+    for ayah in ayahs[start_ayah - 1:last_ayah]:
+        no = ayah["numberInSurah"]
+        path = os.path.join(audio_dir, f"{p['reciter']}_{no:03d}.mp3")
+        fetch_audio(surah, no, p["reciter"], path)
         d = duration_of(path)
-        if total + d > MAX_SECONDS:
-            log(f"ayah {ayah['numberInSurah']} would pass {MAX_SECONDS}s, stopping at "
-                f"{total:.1f}s of audio")
+        if parts and total + d > AUDIO_MAX:
+            log(f"ayah {no} would pass the {MAX_SECONDS}s video window, "
+                f"stopping at {total:.1f}s of audio")
             break
+        if not parts and d > AUDIO_MAX:
+            log(f"warning: first ayah {no} alone runs {d:.1f}s, over the "
+                f"{MAX_SECONDS}s video window")
+            if d > HARD_MAX_SECONDS:
+                sys.exit(f"ayah {no} runs {d:.1f}s, over the hard cap "
+                         f"{HARD_MAX_SECONDS}s")
         total += d
         parts.append(path)
-        cues.append(
-            (cursor, cursor + d, ayah["text"], f"{name} - {ayah['numberInSurah']}")
-        )
+        cues.append((cursor, cursor + d, ayah["text"], f"{name} - {no}"))
         cursor += d
+        if total >= AUDIO_MAX:
+            break
 
     if not parts:
         sys.exit("no audio downloaded")
-    if total < MIN_SECONDS:
-        log(f"warning: only {total:.1f}s of audio fits, under the {MIN_SECONDS}s target")
+    if total < AUDIO_MIN:
+        log(f"warning: only {total:.1f}s of audio, under the {MIN_SECONDS}s "
+            f"video window")
 
     concat_list = os.path.join(BUILD, "audio.txt")
     with open(concat_list, "w") as fh:
-        for p in parts:
-            fh.write(f"file '{os.path.abspath(p)}'\n")
+        for path in parts:
+            fh.write(f"file '{os.path.abspath(path)}'\n")
 
     recitation = os.path.join(BUILD, "recitation.m4a")
     run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
@@ -209,10 +289,10 @@ def main():
 
     filters = build_filters(cues, name)
 
-    # Two seconds of silence in front so the title card has room, then the audio.
+    # Silence in front so the title card has room, then the recitation.
     lead = os.path.join(BUILD, "lead.m4a")
     run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-         "-t", "1.5", "-c:a", "aac", lead])
+         "-t", str(LEAD), "-c:a", "aac", lead])
     audio_in = os.path.join(BUILD, "audio_full.m4a")
     alist = os.path.join(BUILD, "audio_full.txt")
     with open(alist, "w") as fh:
@@ -222,12 +302,12 @@ def main():
          "-c:a", "aac", "-b:a", "192k", audio_in])
 
     video = os.path.join(BUILD, "video.mp4")
-    ass_filter = ",".join(filters + ["vignette=PI/5", "format=yuv420p"])
+    vf = ",".join(filters + ["vignette=PI/5", "format=yuv420p"])
     run([
         "ffmpeg", "-y",
         "-f", "lavfi", "-i", "color=c=0x0b1220:s=1080x1920:r=30",
         "-i", audio_in,
-        "-vf", ass_filter,
+        "-vf", vf,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-profile:v", "high", "-pix_fmt", "yuv420p", "-r", "30",
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
@@ -238,29 +318,35 @@ def main():
     dur = duration_of(video)
     size = os.path.getsize(video)
     log(f"video.mp4 {dur:.1f}s {size / 1e6:.1f} MB")
+    if not MIN_SECONDS - 0.5 <= dur <= MAX_SECONDS + 0.5:
+        log(f"warning: {dur:.1f}s is outside the {MIN_SECONDS}-{MAX_SECONDS}s window")
     if dur > 10 * 60:
         sys.exit("video is longer than TikTok's 10 minute limit")
     if size > 4 * 1024 ** 3:
         sys.exit("video is larger than TikTok's 4 GB limit")
 
-    ayah_range = f"{parts and 1}-{len(parts)}"
-    caption = (
-        f"{name} | الآيات {ayah_range}\n"
-        "#quran #قرآن #تلاوة #اسلام #quranrecitation #القرآن_الكريم"
-    )
+    first = start_ayah
+    last = start_ayah + len(parts) - 1
+    ayah_range = f"{first}" if first == last else f"{first}-{last}"
+    # Tags are added per video by scripts/caption_tags.py.
+    caption = f"{name} | الآيات {ayah_range}"
     with open(os.path.join(BUILD, "caption.txt"), "w", encoding="utf-8") as fh:
         fh.write(caption)
 
-    with open(os.path.join(BUILD, "meta.json"), "w") as fh:
-        json.dump({
-            "surah": surah,
-            "name": name,
-            "ayahs": len(parts),
-            "duration": round(dur, 2),
-            "bytes": size,
-            "built_at": datetime.now(timezone.utc).isoformat(),
-        }, fh, ensure_ascii=False, indent=2)
+    p.update({
+        "name": name,
+        "ayah_first": first,
+        "ayah_last": last,
+        "duration": round(dur, 2),
+        "bytes": size,
+        "built_at": datetime.now(timezone.utc).isoformat(),
+    })
+    with open(os.path.join(BUILD, "plan.json"), "w", encoding="utf-8") as fh:
+        json.dump(p, fh, ensure_ascii=False, indent=2)
+    with open(os.path.join(BUILD, "meta.json"), "w", encoding="utf-8") as fh:
+        json.dump(p, fh, ensure_ascii=False, indent=2)
 
+    log(f"caption: {caption.splitlines()[0]}")
     log("done")
 
 

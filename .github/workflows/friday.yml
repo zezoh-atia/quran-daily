@@ -52,12 +52,12 @@ jobs:
 
       - name: Write the caption
         run: |
-          printf '%s\n' 'يوم الجمعة | الصلاة على النبي ﷺ' '#الجمعة #الصلاة_على_النبي #قرآن #jumuah #fyp #foryou #foryoupage #ترند #اكسبلور' > build/caption.txt
+          printf '%s\n' 'يوم الجمعة | الصلاة على النبي ﷺ' > build/caption.txt
+          CAPTION_KIND=friday python scripts/caption_tags.py
           printf '{"kind":"friday","build":"v4","duration":%s,"bytes":%s,"built_at":"%s"}\n' \
             "$(ffprobe -v error -show_entries format=duration -of csv=p=0 build/video.mp4)" \
             "$(stat -c %s build/video.mp4)" \
             "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build/meta.json
-          cat build/caption.txt
 
       - name: Upload to TikTok as a draft
         env:

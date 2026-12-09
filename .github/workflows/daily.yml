@@ -2,15 +2,40 @@ name: daily-tiktok
 
 on:
   schedule:
-    # 18:00 UTC = 20:00 in Cairo (21:00 while Egypt is on summer time).
-    # Thursday is left to friday-special, so this runs every other day.
-    - cron: "0 18 * * 0,1,2,3,5,6"
+    # Three slots a day, Cairo time (UTC+2 in winter; the runs land an hour
+    # later while Egypt is on summer time, as before).
+    #   06:30 Cairo = 04:30 UTC
+    #   13:00 Cairo = 11:00 UTC
+    #   21:00 Cairo = 19:00 UTC
+    - cron: "30 4 * * *"
+    - cron: "0 11 * * *"
+    - cron: "0 19 * * *"
   workflow_dispatch:
     inputs:
       surah:
-        description: "Surah number to build instead of today's rotation (optional)"
+        description: "Surah number to build instead of today's plan (optional)"
         required: false
         default: ""
+      start_ayah:
+        description: "First ayah of the clip (optional, needs surah)"
+        required: false
+        default: ""
+      end_ayah:
+        description: "Last ayah of the clip (optional, needs surah)"
+        required: false
+        default: ""
+      reciter:
+        description: "Reciter key, e.g. tablawi, husary, minshawi, dossari (optional)"
+        required: false
+        default: ""
+      slot:
+        description: "morning, noon or evening (optional, defaults to the Cairo hour)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Build only, skip the TikTok upload (true/false)"
+        required: false
+        default: "false"
 
 concurrency:
   group: daily-tiktok
@@ -41,13 +66,18 @@ jobs:
       - name: Build the video
         env:
           SURAH: ${{ inputs.surah }}
+          START_AYAH: ${{ inputs.start_ayah }}
+          END_AYAH: ${{ inputs.end_ayah }}
+          RECITER: ${{ inputs.reciter }}
+          SLOT: ${{ inputs.slot }}
         run: |
+          export TZ=Africa/Cairo
           python scripts/build_video.py
-          caption="$(cat build/caption.txt)"
-          printf '%s %s\n' "$caption" '#fyp #foryou #foryoupage #ترند #اكسبلور' > build/caption.txt
-          cat build/caption.txt
+          python scripts/caption_tags.py
+          cat build/plan.json
 
       - name: Upload to TikTok (private)
+        if: inputs.dry_run != 'true'
         env:
           TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
           TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
@@ -81,5 +111,6 @@ jobs:
             build/video.mp4
             build/caption.txt
             build/meta.json
+            build/plan.json
           if-no-files-found: ignore
           retention-days: 7
