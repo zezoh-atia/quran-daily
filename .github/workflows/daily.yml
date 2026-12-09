@@ -1,15 +1,12 @@
 name: daily-tiktok
 
 on:
-  schedule:
-    # Three slots a day, Cairo time (UTC+2 in winter; the runs land an hour
-    # later while Egypt is on summer time, as before).
-    #   06:30 Cairo = 04:30 UTC
-    #   13:00 Cairo = 11:00 UTC
-    #   21:00 Cairo = 19:00 UTC
-    - cron: "30 4 * * *"
-    - cron: "0 11 * * *"
-    - cron: "0 19 * * *"
+  # HELD 2026-12-09 12:48 Cairo: scheduled runs paused while the direct-post
+  # consent/preview requirement is checked. Restore the schedule block to resume:
+  #   schedule:
+  #     - cron: "30 4 * * *"   # 06:30 Cairo
+  #     - cron: "0 11 * * *"   # 13:00 Cairo
+  #     - cron: "0 19 * * *"   # 21:00 Cairo
   workflow_dispatch:
     inputs:
       surah:

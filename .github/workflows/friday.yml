@@ -1,10 +1,11 @@
 name: friday-special
 
 on:
-  schedule:
-    # Thursday 18:00 UTC = 20:00 in Cairo (21:00 while Egypt is on summer time),
-    # so the video is waiting for Friday.
-    - cron: "0 18 * * 4"
+  # HELD 2026-12-09 12:48 Cairo: scheduled run paused while the direct-post
+  # consent/preview requirement is checked. Restore to resume (Thursday 18:00 UTC
+  # = 20:00 Cairo, 21:00 in summer time):
+  #   schedule:
+  #     - cron: "0 18 * * 4"
   workflow_dispatch:
     inputs:
       mode:
