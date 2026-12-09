@@ -83,7 +83,10 @@ jobs:
           TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           VIDEO_PATH: build/video.mp4
-          UPLOAD_MODE: draft
+          # Direct private post on his own account (SELF_ONLY), not a draft in
+          # the inbox. His call, 2026-12-09.
+          UPLOAD_MODE: direct
+          PRIVACY_LEVEL: SELF_ONLY
         run: |
           CAPTION="$(cat build/caption.txt)"
           export CAPTION
