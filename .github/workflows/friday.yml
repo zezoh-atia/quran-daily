@@ -1,9 +1,13 @@
 name: friday-special
 
+# Render only, same as daily.yml: builds the Friday video and its caption,
+# uploads them with build/preview.json, and never posts. The preview page and
+# the owner's tap are the only route to TikTok.
+
 on:
-  # HELD 2026-12-09 12:48 Cairo: scheduled run paused while the direct-post
-  # consent/preview requirement is checked. Restore to resume (Thursday 18:00 UTC
-  # = 20:00 Cairo, 21:00 in summer time):
+  # Schedules stay off until the preview page has been proven on a real video.
+  # Restoring this only makes a render happen; it cannot post.
+  # (Thursday 18:00 UTC = 20:00 Cairo, 21:00 in summer time)
   #   schedule:
   #     - cron: "0 18 * * 4"
   workflow_dispatch:
@@ -13,10 +17,10 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  post:
+  render:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -55,7 +59,13 @@ jobs:
             "$(stat -c %s build/video.mp4)" \
             "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > build/meta.json
 
-      - name: Keep the video for inspection
+      - name: Write the preview manifest
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          PREVIEW_ARTIFACT: friday-video
+        run: python scripts/preview_manifest.py
+
+      - name: Keep the video and the preview manifest
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -64,5 +74,6 @@ jobs:
             build/video.mp4
             build/caption.txt
             build/meta.json
+            build/preview.json
           if-no-files-found: ignore
           retention-days: 7
