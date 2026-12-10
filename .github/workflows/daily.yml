@@ -6,12 +6,13 @@ name: daily-tiktok
 # when the owner taps its publish button.
 
 on:
-  # Schedules stay off until the preview page has been proven on a real video.
-  # Restoring them only makes a render happen; it cannot post.
-  #   schedule:
-  #     - cron: "30 4 * * *"   # 06:30 Cairo
-  #     - cron: "0 11 * * *"   # 13:00 Cairo
-  #     - cron: "0 19 * * *"   # 21:00 Cairo
+  # Each slot renders one video and its preview manifest. The preview page for
+  # that video is built from the manifest, and the owner's tap on that page is
+  # the only thing that posts. Nothing on a schedule can reach TikTok.
+  schedule:
+    - cron: "30 4 * * *"   # 06:30 Cairo
+    - cron: "0 11 * * *"   # 13:00 Cairo
+    - cron: "0 19 * * *"   # 21:00 Cairo
   workflow_dispatch:
     inputs:
       surah:
