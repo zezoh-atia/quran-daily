@@ -130,17 +130,27 @@ _edition_cache = {}
 
 
 def audio_urls(surah, ayah, reciter):
-    """everyayah first, then AlQuran Cloud's per-ayah audio as a fallback."""
+    """everyayah first, then AlQuran Cloud's per-ayah audio as a fallback.
+
+    A generator on purpose: the fallback is only asked for when the everyayah
+    file actually fails. Some editions (ar.mohamedtablawi, ar.yasseraldossari)
+    carry no per-ayah audio at all, and resolving them up front used to crash a
+    build whose everyayah audio was perfectly fine.
+    """
     name, folder, edition = planner.RECITERS[reciter]
-    urls = []
     if folder:
-        urls.append(EVERYAYAH.format(folder=folder, surah=surah, ayah=ayah))
+        yield EVERYAYAH.format(folder=folder, surah=surah, ayah=ayah)
     if edition:
-        if edition not in _edition_cache:
-            _edition_cache[edition] = get_json(
-                AUDIO_API.format(surah=surah, edition=edition))["ayahs"]
-        urls.append(_edition_cache[edition][ayah - 1]["audio"])
-    return urls
+        try:
+            if edition not in _edition_cache:
+                _edition_cache[edition] = get_json(
+                    AUDIO_API.format(surah=surah, edition=edition))["ayahs"]
+            url = _edition_cache[edition][ayah - 1].get("audio")
+        except Exception as exc:  # noqa: BLE001 - the fallback is never fatal
+            log(f"fallback edition {edition} unusable: {exc}")
+            url = None
+        if url:
+            yield url
 
 
 def fetch_audio(surah, ayah, reciter, path):
