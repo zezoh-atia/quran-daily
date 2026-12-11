@@ -5,11 +5,12 @@ name: friday-special
 # the owner's tap are the only route to TikTok.
 
 on:
-  # Schedules stay off until the preview page has been proven on a real video.
-  # Restoring this only makes a render happen; it cannot post.
+  # Thursday night: render the Friday video and its preview manifest, then wait.
+  # The owner's tap on its preview page is the only thing that posts, so a
+  # scheduled run here can never reach TikTok.
   # (Thursday 18:00 UTC = 20:00 Cairo, 21:00 in summer time)
-  #   schedule:
-  #     - cron: "0 18 * * 4"
+  schedule:
+    - cron: "0 18 * * 4"
   workflow_dispatch:
 
 concurrency:
